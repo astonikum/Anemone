@@ -1,0 +1,26 @@
+[package]
+name="anemone"
+version="0.1.0"
+edition="2024"
+
+[dependencies]
+chrono={version="0.4",default-features=false,features=["clock"]}
+unicode-segmentation="1"
+slint={version="=1.15.1",default-features=false,features=["std","backend-winit","unstable-winit-030","renderer-software","renderer-femtovg","compat-1-2"]}
+serde={version="1",features=["derive"]}
+serde_json="1"
+url="2"
+base64="0.22"
+percent-encoding="2"
+anyhow="1"
+getrandom="0.3"
+ureq="3"
+png="0.17"
+[build-dependencies]
+cc="1"
+slint-build="=1.15.1"
+
+# Avoid malformed LINKEDIT alignment in the host-side Slint proc macro on macOS 27.
+[profile.release.package.slint-macros]
+strip = "none"
+opt-level = 1

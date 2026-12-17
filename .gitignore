@@ -1,0 +1,10 @@
+/target
+/bin
+/android/lib
+/android/out
+/android/*.apk
+/android/*.keystore
+/android/*.idsig
+/dist
+
+.DS_Store

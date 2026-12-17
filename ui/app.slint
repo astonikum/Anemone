@@ -1,0 +1,386 @@
+import { ScrollView } from "std-widgets.slint";
+export struct Event { stamp:string, message:string, level:int }
+export struct Sample { rx:float, tx:float }
+export struct Traffic { total:string, peak:string, avg:string }
+export struct Run { label:string, icon:image }
+export struct Row { runs:[Run], title:string, sub:string, ping:string, flag:image, group:int, idx:int, selected:bool }
+component T inherits Text {
+ color:#f3f3f3;font-size:14px;vertical-alignment:center;overflow:elide;
+}
+component B inherits Rectangle {
+ in property <image> icon;
+ in property <string> label;
+ in property <bool> active;
+ in property <bool> primary;
+ in property <color> ink:primary ? #280e29 : active ? #f592f0 : #c0c0c0;
+ in property <length> size:18px;
+ callback hit();
+ border-radius:10px;
+ background:tap.pressed ? #535353 : primary ? (tap.has-hover ? #f6afff : #ed8cfa) : active ? #412640 : tap.has-hover ? #303030 : transparent;
+ animate background {duration:120ms;}
+
+ HorizontalLayout {alignment:center;spacing:8px;
+ if root.icon.width > 0: Rectangle {width:root.size; Image {source:root.icon;colorize:root.ink;width:root.size;height:root.size;}}
+ if root.label!="": T{text:root.label;color:root.ink;font-weight:600;horizontal-alignment:center;}
+ }
+ tap:=TouchArea{mouse-cursor:pointer;clicked=>{root.hit();}}
+}
+component AddressButton inherits Rectangle {
+ in property <string> address;
+ in property <bool> compact;
+ callback toggle();
+ accessible-role:button;
+ accessible-label:address=="" ? "Reveal IP" : "Скрыть IP";
+ accessible-action-default=>{toggle();}
+ height:compact ? 32px : 36px;
+ border-radius:18px;
+ background:touch.has-hover ? #412640 : compact ? #2b232c : #1f1f1f;
+ HorizontalLayout{alignment:center;spacing:7px;padding-left:9px;padding-right:9px;
+ Rectangle{width:16px;Image{width:16px;height:16px;colorize:#f592f0;source:root.address=="" ? @image-url("eye.svg") : @image-url("eye-off.svg");}}
+ Text{text:root.address=="" ? "Reveal IP" : root.address;horizontal-alignment:center;vertical-alignment:center;wrap:char-wrap;
+ font-size:root.address.character-count>19 ? (root.compact ? 9px : 10px) : (root.compact ? 12px : 13px);color:#f8eaf8;font-weight:600;}
+ }
+ touch:=TouchArea{mouse-cursor:pointer;clicked=>{root.toggle();}}
+}
+component ServerName inherits Rectangle {
+ accessible-role:text;
+ in property <[Run]> parts;
+ in property <color> ink;
+ in property <bool> right;
+ clip:true;
+ HorizontalLayout{alignment:root.right ? end : start;spacing:0px;
+ for part in root.parts:Rectangle{
+ width:part.icon.width>0 ? 17px : caption.preferred-width;
+ caption:=Text{text:part.label;font-size:14px;font-weight:600;color:root.ink;vertical-alignment:center;}
+ if part.icon.width>0:Image{width:17px;height:17px;source:part.icon;}
+ }}
+}
+component Field inherits Rectangle {
+ callback edited();
+ in-out property <string> value <=> input.text;
+ in property <string> hint;
+ forward-focus:input;
+ public function paste(){input.focus();input.paste();}
+ callback accepted();
+ background:#222;border-radius:11px;border-width:1px;border-color:input.has-focus ? #d887eb : #343434;
+ height:42px;
+ if root.value=="": T{x:13px;width:parent.width - 24px;text:root.hint;color:#949494;}
+ Rectangle{x:13px;width:parent.width - 26px;clip:true;
+ ContextMenuArea{
+ Menu{
+ MenuItem{title:"Вырезать";activated=>{input.cut();}}
+ MenuItem{title:"Копировать";activated=>{input.copy();}}
+ MenuItem{title:"Вставить";activated=>{root.paste();}}
+ MenuItem{title:"Выделить всё";activated=>{input.select-all();}}
+ }
+ input:=TextInput{
+    accessible-label:root.hint;
+    edited=>{root.edited();} accepted=>{root.accepted();}
+    property <length> offset;
+    width:max(parent.width,self.preferred-width + 2px);height:parent.height;
+    x:clamp(self.offset,parent.width - self.width,0px);
+    cursor-position-changed(pos)=>{
+        if pos.x + self.x < 0px {self.offset = -pos.x;}
+        else if pos.x + self.x > parent.width - 2px {self.offset = parent.width - 2px - pos.x;}
+    }
+    vertical-alignment:center;single-line:true;color:white;font-size:14px;
+ }
+ }}
+}
+component Switch inherits Rectangle {
+ callback toggled();
+ in property <string> label;
+ in-out property <bool> checked;
+ height:38px;
+ accessible-role:checkbox;
+ accessible-label:label;
+ accessible-checked:checked;
+ accessible-action-default=>{checked=!checked;toggled();}
+ T{x:0px;width:parent.width - 54px;text:root.label;}
+ Rectangle{
+ x:parent.width - self.width;width:41px;height:24px;border-radius:12px;
+ background:root.checked ? #ef8eee : t.has-hover ? #555 : #393939;
+ animate background {duration:130ms;}
+ Rectangle{width:18px;height:18px;border-radius:9px;x:root.checked ? 20px : 3px;background:root.checked ? #2e1133 : #eee;
+ animate x{duration:140ms;easing:ease-in-out;}}
+ }
+ t:=TouchArea{mouse-cursor:pointer;clicked=>{root.checked=!root.checked;root.toggled();}}
+}
+component Section inherits T {
+ height:34px;color:#ec9af9;font-size:15px;font-weight:700;
+}
+component Help inherits Text{
+ color:#aaa;font-size:12px;wrap:word-wrap;
+}
+export component App inherits Window {
+ title:"Anemone";icon:@image-url("anemone.svg");background:#0e0e0e;preferred-width:1180px;preferred-height:780px;min-width:330px;min-height:590px;
+ in property <[Row]> rows;
+ in property <image> earth;
+ in property <image> mini-earth;
+ in property <bool> mobile;
+ in-out property <bool> live;
+ in-out property <bool> auto-location:true;
+ in-out property <bool> tun;
+ in-out property <bool> auto-refresh:true;
+ in-out property <bool> fast;
+ in property <bool> mac;
+ in-out property <bool> locked;
+ in-out property <bool> kill;
+ in-out property <bool> sniff;
+ in-out property <bool> ipv4;
+ in-out property <bool> lan;
+ in-out property <bool> only;
+ in-out property <string> mtu;
+ in-out property <string> vpn;
+ in-out property <string> direct;
+ in-out property <string> block;
+ in-out property <string> location;
+ in-out property <string> service:"Wi-Fi";
+ in-out property <string> ping:"-";
+ in-out property <string> up:"-";
+ in-out property <string> down:"-";
+ in-out property <string> notice;
+ in property <[Event]> events;
+ in property <[Sample]> samples;
+ in property <[Traffic]> traffic;
+ in property <string> started;
+ in property <string> duration:"00:00:00";
+ in property <string> scale:"-";
+ in property <string> session-server;
+ in property <string> session-proto:"-";
+ in property <string> session-mode:"-";
+ in property <string> session-ping:"-";
+ in property <bool> starting;
+ in property <bool> stopping;
+ in property <string> revealed-ip;
+ callback toggle-ip();
+ in-out property <string> log-query;
+ in-out property <int> log-level;
+ changed log-query=>{action("filter-log",0);}
+ in-out property <string> chosen;
+ in-out property <string> query;
+ in-out property <string> source;
+ in-out property <string> alias;
+ in-out property <int> edit:-2;
+ in-out property <int> page;
+ property <bool> confirm;
+ property <bool> small:self.width < 820px;
+ property <length> rail:small ? 0px : 68px;
+ property <length> panel:small ? self.width : max(310px,self.width * 0.30);
+ property <length> top:small ? self.height * 0.30 : 0px;
+ callback action(string,int);
+ callback rotate(float,float);
+ callback autosave();
+ in property <string> problem;
+ in property <[Run]> chosen-runs;
+ changed query=>{action("filter",0);}
+ changed edit=>{confirm=false;}
+ map:=Rectangle {y:0px;
+ visible:true;
+ x:root.small ? 0px : root.panel;width:root.width - self.x - root.rail;
+ height:root.small ? root.top : root.height;clip:true;
+ globe:=Image {source:root.small ? root.mini-earth : root.earth;width:root.small ? min(parent.width * 0.515,parent.height * 1.14) : min(parent.width * 1.09,parent.height * 0.91);height:self.width;
+ x:root.small ? parent.width * 0.23 - self.width/2 : (parent.width - self.width)/2;
+ y:root.small ? (parent.height - self.height)/2 : parent.height * 0.40 - self.height / 2;}
+ TouchArea {
+    x:globe.x;y:globe.y;width:globe.width;height:globe.height;
+    property <length> prev-x;
+    property <length> prev-y;
+    mouse-cursor:self.pressed ? grabbing : grab;
+    pointer-event(event)=>{ if event.kind==PointerEventKind.down {prev-x=self.mouse-x;prev-y=self.mouse-y;} }
+    moved=>{if self.pressed {
+      root.rotate((self.mouse-x - prev-x)/self.width*150,(self.mouse-y - prev-y)/self.height*150);
+      prev-x=self.mouse-x;prev-y=self.mouse-y;
+    }}
+    double-clicked=>{root.rotate(0,0);}
+ }
+ if !root.small && !root.live: Rectangle {y:24px;x:24px;width:155px;height:34px;background:#1f1f1f;border-radius:18px;
+ Rectangle{x:15px;width:8px;height:8px;border-radius:4px;background:#929292;}
+ T{x:32px;text:root.locked ? "Блокировка" : "Не подключено";font-size:13px;}}
+ if !root.small && root.live:AddressButton{x:24px;y:24px;width:180px;address:root.revealed-ip;toggle=>{root.toggle-ip();}}
+ if !root.small: ServerName{width:parent.width - 246px;right:true;x:parent.width - self.width - 26px;y:24px;height:34px;parts:root.chosen-runs;ink:#c4c4c4;accessible-label:root.chosen;}
+ dock:=Rectangle {
+ width:root.small ? min(parent.width * 0.52,225px) : min(408px,parent.width - 42px);
+ height:root.small ? min(parent.height - 4px,(root.mobile ? 112px : 150px) + (root.live ? 38px : 0px)) : 196px;x:root.small ? parent.width - self.width - 9px : (parent.width - self.width)/2;
+ y:root.small ? (parent.height - self.height)/2 : parent.height - self.height - 30px;
+ background:#202020f7;border-radius:23px;border-color:#393939;border-width:1px;
+ VerticalLayout {padding:root.small ? 9px : 17px;spacing:root.small ? 6px : 12px;
+ if root.small && root.live:AddressButton{compact:true;address:root.revealed-ip;toggle=>{root.toggle-ip();}}
+ Rectangle{vertical-stretch:1;
+ for item[i] in [root.ping,root.down,root.up]: VerticalLayout{
+ x:parent.width * i / 3;width:parent.width / 3;height:parent.height;
+ T{text:i==0 ? "Пинг" : i==1 ? "↓ Приём" : "↑ Отдача";color:#ababab;font-size:root.small ? 10px : 12px;horizontal-alignment:center;}
+ T{text:item;font-size:root.small ? (item.character-count>8 ? 9px : 10px) : 15px;font-weight:600;horizontal-alignment:center;}
+ }}
+ B{primary:true;icon:@image-url("power.svg");label:root.stopping ? "Отключение…" : root.starting ? "Подключение…" : root.locked ? "Разблокировать" : root.live ? "Отключиться" : "Подключиться";height:root.small ? 42px : 54px;border-radius:self.height / 2;hit=>{if !root.starting && !root.stopping {root.action("connect",0);}}}
+ if !root.mobile: Rectangle{height:36px;background:#151515;border-radius:11px;
+ HorizontalLayout{padding:3px;
+ for name[i] in ["Proxy","TUN"]: B{label:name;active:root.tun==(i==1);border-radius:8px;hit=>{if !root.stopping && !root.starting && !root.live && !root.locked {root.tun=i==1;root.autosave();}}}
+ }}
+ }}
+ }
+ left:=Rectangle{x:0px;width:root.panel;y:root.top;height:root.height - root.top - (root.small ? 54px : 0px);background:#161616;clip:true;
+ HorizontalLayout{x:20px;y:14px;height:40px;width:parent.width - 36px;spacing:10px;
+ Rectangle{width:36px;Image{width:36px;height:36px;source:@image-url("anemone.svg");}}
+ Rectangle{horizontal-stretch:1; T{x:0px;y:2px;height:40px;width:parent.width;text:root.page==0 ? "Anemone" : root.page==1 ? "Статистика" : root.page==2 ? "Логи" : "Настройки";font-weight:700;font-size:21px;}}
+ if root.page==0:Rectangle{width:36px;
+ B{width:36px;height:36px;border-radius:18px;active:true;icon:@image-url("plus.svg");size:21px;
+ accessible-role:button;accessible-label:"Добавить подписку";accessible-action-default=>{root.action("edit",-1);}
+ hit=>{root.action("edit",-1);}}}
+ }
+ if root.page==0:Field{x:16px;y:66px;width:parent.width - 32px;value <=> root.query;hint:"Поиск серверов";}
+ if root.page==0:ScrollView{x:10px;y:119px;width:parent.width - 20px;height:parent.height - self.y;horizontal-scrollbar-policy:always-off;
+ VerticalLayout{spacing:3px;padding-right:9px;
+ for row in root.rows:Rectangle{height:row.idx<0 ? 48px : 62px;border-radius:13px;
+ background:row.selected && row.idx>=0 ? #392439 : (hover.has-hover && row.idx>=0) ? #242424 : transparent;
+ border-width:1px;border-color:row.selected && row.idx>=0 ? #844477 : transparent;
+ hover:=TouchArea{mouse-cursor:pointer;clicked=>{root.action(row.idx<0 ? "collapse" : "pick",row.idx<0 ? row.group : row.idx);}}
+ if row.idx<0:HorizontalLayout{padding-left:9px;spacing:1px;
+ Rectangle{width:13px;
+ Image{width:13px;height:13px;source:@image-url("chevron-down.svg");colorize:#aaa;transform-rotation:row.selected ? -90deg : 0deg;}}
+ T{horizontal-stretch:1;text:row.title;font-weight:600;color:#cecece;font-size:13px;}
+ for ico[k] in [@image-url("activity.svg"),@image-url("refresh-cw.svg"),@image-url("ellipsis.svg")]:B{width:34px;size:16px;icon:ico;hit=>{root.action(k==0 ? "ping" : k==1 ? "refresh" : "edit",row.group);}}
+ }
+ if row.idx>=0:HorizontalLayout{padding-left:13px;padding-right:14px;spacing:13px;
+ Rectangle{width:31px;Image{width:31px;height:31px;source:row.flag;}}
+ VerticalLayout{padding-top:10px;padding-bottom:10px;
+ ServerName{parts:row.runs;ink:row.selected ? #ffb1e9 : white;accessible-label:row.title;}
+ T{text:row.sub;color:#aaa;font-size:12px;}}
+ T{text:row.ping;width:63px;horizontal-alignment:right;color:#f6a3e4;font-size:12px;}
+ }}
+ if root.rows.length==0:T{height:70px;text:root.query=="" ? "Добавьте подписку кнопкой +" : "Ничего не найдено";color:#aaa;horizontal-alignment:center;}
+ }}
+ if root.page==1:ScrollView{x:14px;y:66px;width:parent.width - 22px;height:parent.height - 70px;horizontal-scrollbar-policy:always-off;
+ VerticalLayout{padding-right:10px;padding-bottom:14px;spacing:12px;alignment:start;
+ Rectangle{height:94px;background:#282127;border-radius:16px;
+ VerticalLayout{padding:14px;spacing:4px;
+ HorizontalLayout{
+ T{text:root.live ? "Активный сеанс" : root.started=="" ? "Сеанс не начат" : "Последний сеанс";color:#ffb5ec;font-size:13px;font-weight:600;}
+ T{text:root.duration;font-size:14px;horizontal-alignment:right;}
+ }
+ T{text:root.session-server=="" ? "Нет соединения" : root.session-server;font-size:16px;font-weight:700;}
+ T{text:root.started=="" ? "Данные появятся после подключения" : root.started;color:#b9adb8;font-size:12px;}
+ }}
+ Rectangle{height:211px;background:#202020;border-radius:16px;
+ VerticalLayout{padding:14px;spacing:7px;
+ HorizontalLayout{height:20px;T{text:"Скорость";font-weight:600;}T{text:root.scale;color:#aaa;font-size:12px;horizontal-alignment:right;}}
+ plot:=Rectangle{height:101px;clip:true;
+ for i in 5:Rectangle{x:0px;y:i * 25px;height:1px;background:#343434;}
+ for bar[i] in root.samples:Rectangle{x:parent.width * i / 60;y:0px;width:parent.width / 60;height:100%;
+ Rectangle{x:0px;width:parent.width * 0.53;height:bar.rx * 98px;y:100px - self.height;background:#ff92d4;border-radius:1px;}
+ Rectangle{x:parent.width * 0.53;width:parent.width * 0.47;height:bar.tx * 98px;y:100px - self.height;background:#b989ff;border-radius:1px;}
+ }
+ if root.samples.length==0:T{text:"Ожидание трафика";horizontal-alignment:center;color:#aaa;font-size:13px;}
+ }
+ HorizontalLayout{height:14px;T{text:"60 с назад";font-size:11px;color:#999;}T{text:root.live ? "Сейчас" : "Конец";font-size:11px;horizontal-alignment:right;color:#999;}}
+ HorizontalLayout{height:23px;
+ T{text:"↓  "+root.down;color:#ff92d4;font-weight:600;}
+ T{text:"↑  "+root.up;color:#c39bff;font-weight:600;horizontal-alignment:right;}
+ }
+ }}
+ HorizontalLayout{height:142px;spacing:9px;
+ for name[i] in ["Принято","Отправлено"]:Rectangle{background:#202020;border-radius:15px;
+ VerticalLayout{padding:12px;spacing:4px;
+ T{text:name;color:i==0 ? #ff92d4 : #c39bff;font-size:13px;font-weight:600;}
+ T{text:root.traffic.length>i ? root.traffic[i].total : "0 Б";font-size:18px;font-weight:700;}
+ T{text:"В среднем";color:#aaa;font-size:11px;}
+ T{text:root.traffic.length>i ? root.traffic[i].avg : "-";font-size:13px;}
+ T{text:"Пик";color:#aaa;font-size:11px;}
+ T{text:root.traffic.length>i ? root.traffic[i].peak : "-";font-size:13px;}
+ }
+ }}
+ Rectangle{height:root.session-mode=="Proxy" ? 170px : 112px;background:#202020;border-radius:15px;
+ VerticalLayout{padding:14px;spacing:5px;alignment:start;
+ for name[i] in ["Режим","Протокол","TCP-пинг","HTTP","SOCKS5"]:HorizontalLayout{height:i<3 || root.session-mode=="Proxy" ? 24px : 0px;
+ if i<3 || root.session-mode=="Proxy":T{text:name;color:#aaa;font-size:13px;}
+ if i<3 || root.session-mode=="Proxy":T{text:i==0 ? root.session-mode : i==1 ? root.session-proto : i==2 ? root.session-ping : i==3 ? "127.0.0.1:10809" : "127.0.0.1:10808";horizontal-alignment:right;font-size:13px;}
+ }
+ }}
+ }}
+ if root.page==2:Rectangle{y:65px;height:parent.height - 65px;
+ Field{x:14px;y:0px;width:parent.width - 28px;value <=> root.log-query;hint:"Поиск по тексту или дате";}
+ HorizontalLayout{x:14px;y:52px;width:parent.width - 28px;height:34px;spacing:3px;
+ for name[i] in ["Все","Инфо","Сеть","Ошибки","Xray"]:B{label:name;active:root.log-level==i;hit=>{root.log-level=i;root.action("filter-log",0);}}
+ }
+ ScrollView{x:14px;y:98px;width:parent.width - 21px;height:parent.height - 155px;horizontal-scrollbar-policy:always-off;
+ VerticalLayout{alignment:start;spacing:7px;padding-right:10px;
+ if root.events.length==0:T{height:80px;text:root.log-query=="" ? "Нет событий" : "Ничего не найдено";color:#aaa;horizontal-alignment:center;}
+ for entry in root.events:Rectangle{background:entry.level==3 ? #332324 : #202020;border-radius:12px;
+ VerticalLayout{padding:12px;spacing:7px;
+ HorizontalLayout{height:17px;
+ T{text:entry.level==4 ? "XRAY" : entry.level==1 ? "ИНФО" : entry.level==2 ? "СЕТЬ" : "ОШИБКА";font-size:11px;font-weight:700;color:entry.level==3 ? #ff9898 : entry.level==2 ? #ff9add : #c3a1ff;}
+ T{text:entry.stamp;font-size:12px;color:#aaa;horizontal-alignment:right;}
+ }
+ Text{text:entry.message;wrap:word-wrap;color:#eee;font-size:14px;}
+ }
+ }
+ }}
+ HorizontalLayout{x:16px;y:parent.height - 50px;height:40px;width:parent.width - 32px;
+ T{text:"Событий  "+root.events.length;color:#aaa;font-size:13px;}
+ B{label:"Очистить";width:98px;hit=>{root.action("clear-log",0);}}}
+ }
+ if root.page==3:ScrollView{x:18px;y:66px;width:parent.width - 28px;height:parent.height - 76px;horizontal-scrollbar-policy:always-off;
+ VerticalLayout{spacing:7px;alignment:start;padding-right:15px;padding-bottom:14px;
+ if root.problem!="": Help{text:root.problem;color:#ffa78f;}
+ if root.live:Help{text:"Изменения сети применятся при следующем подключении.";}
+ Section{text:"Защита";}
+ Switch{toggled=>{root.autosave();}label:"Kill Switch";checked <=> root.kill;}
+ Help{text:root.mobile ? "При сбое Xray удерживать VPN до ручного отключения, пока Anemone работает." : !root.tun ? "Если Xray остановится, оставить системный прокси включённым. Защищает только приложения с прокси." : root.mac ? "Блокировать выход вне TUN через PF. Нужны права администратора. Прямые маршруты несовместимы." : "Недоступно для TUN на этой платформе.";}
+ Switch{toggled=>{root.autosave();}label:"Определять домены";checked <=> root.sniff;}
+ Help{text:"Использовать имена из HTTP, TLS и QUIC для правил маршрутизации.";}
+ Rectangle{height:1px;background:#323232;}
+ Section{text:"Маршрутизация";}
+ Switch{toggled=>{root.autosave();}label:"VPN только для белого списка";checked <=> root.only;}
+ Help{text:root.only ? "Остальной трафик идёт напрямую." : "По умолчанию трафик идёт через VPN.";}
+ T{text:"Белый список VPN";height:23px;}
+ Field{edited=>{root.autosave();}hint:"example.com, 203.0.113.10";value <=> root.vpn;}
+ T{text:"Напрямую без VPN";height:23px;}
+ Field{edited=>{root.autosave();}hint:"intranet.example, 10.1.0.2";value <=> root.direct;}
+ T{text:"Чёрный список";height:23px;}
+ Field{edited=>{root.autosave();}hint:"ads.example, 192.0.2.1";value <=> root.block;}
+ Help{text:"Домены с поддоменами, IP или CIDR через запятую. Приоритет - блокировка, VPN, исключения.";}
+ Switch{toggled=>{root.autosave();}label:"Локальная сеть напрямую";checked <=> root.lan;}
+ Rectangle{height:1px;background:#323232;}
+ Section{text:"Подключение";}
+ Switch{toggled=>{root.autosave();}label:"Сервер только по IPv4";checked <=> root.ipv4;}
+ T{text:"MTU для TUN (1280-1500)";height:23px;}
+ Field{edited=>{root.autosave();}value <=> root.mtu;hint:"1500";}
+ if root.mac:T{text:"Сетевая служба macOS";height:23px;}
+ if root.mac:Field{edited=>{root.autosave();}value <=> root.service;}
+ Rectangle{height:1px;background:#323232;}
+ Section{text:"Подписки и задержка";}
+ Switch{toggled=>{root.autosave();}label:"Обновлять каждый час";checked <=> root.auto-refresh;}
+ Switch{toggled=>{root.autosave();}label:"Таймаут пинга 1 с вместо 3 с";checked <=> root.fast;}
+ Rectangle{height:1px;background:#323232;}
+ Section{text:"Местоположение";}
+ Switch{toggled=>{root.autosave();}label:"Определять по IP";checked <=> root.auto-location;}
+ Help{text:"Перед подключением — ipinfo.io, при ошибке — ipwho.is. Ручные координаты имеют приоритет. Если страна сервера неизвестна, проверяется IP выхода VPN."; }
+ Field{edited=>{root.autosave();}hint:"55.75, 37.62";value <=> root.location;}
+ B{label:"Определить и сохранить";height:38px;active:true;hit=>{root.action("geo",0);}}
+ }}
+ }
+ Rectangle{background:#161616;x:root.small ? 0px : root.width - root.rail;y:root.small ? root.height - 54px : 0px;width:root.small ? root.width : root.rail;height:root.small ? 54px : root.height;
+ for ico[i] in [@image-url("server.svg"),@image-url("chart-no-axes-column.svg"),@image-url("scroll-text.svg"),@image-url("settings.svg")]:B{
+ x:root.small ? parent.width * (i + 0.5)/4 - 22px : 12px;y:root.small ? 5px : i==3 ? parent.height - 64px : 20px + 56px * i;width:44px;height:44px;icon:ico;size:21px;active:root.page==i;hit=>{root.page=i;}}
+ }
+ if root.edit>=-1:Rectangle{background:#0009;TouchArea{clicked=>{root.edit=-2;}}
+ Rectangle{width:min(380px,root.width - 22px);height:form.preferred-height;background:#191919;border-radius:22px;TouchArea{}
+ form:=VerticalLayout{padding:20px;spacing:12px;alignment:start;
+ HorizontalLayout{height:34px;
+ T{text:root.edit<0 ? "Новая подписка" : "Подписка";font-size:19px;font-weight:600;horizontal-stretch:1;}
+ B{width:34px;height:34px;icon:@image-url("x.svg");accessible-role:button;accessible-label:"Закрыть";accessible-action-default=>{root.edit=-2;}hit=>{root.edit=-2;}}}
+ Field{value <=> root.alias;hint:"Название";accepted=>{address.focus();}}
+ VerticalLayout{spacing:5px;
+ HorizontalLayout{height:26px;
+ T{text:"Адрес подписки";horizontal-stretch:1;font-size:13px;color:#ccc;}
+ B{label:"Вставить";width:82px;ink:#ed8cfa;hit=>{address.paste();} accessible-role:button;accessible-label:"Вставить адрес";accessible-action-default=>{address.paste();}}
+ }
+ address:=Field{value <=> root.source;hint:"HTTPS, VLESS или Trojan";accepted=>{root.action("submit",root.edit);}}
+ }
+ B{label:"Сохранить";height:44px;primary:true;hit=>{root.action("submit",root.edit);}}
+ if root.edit>=0:B{height:36px;label:root.confirm ? "Подтвердить удаление" : "Удалить";ink:#ff9898;hit=>{if root.confirm{root.action("remove",root.edit);}else{root.confirm=true;}}}
+ }}}
+ if root.notice!="":Rectangle{y:root.height - 64px;width:min(470px,root.width - 18px);height:54px;background:#323232;border-radius:13px;
+ T{x:12px;width:parent.width - 24px;text:root.notice;wrap:word-wrap;horizontal-alignment:center;font-size:13px;}
+ TouchArea{clicked=>{root.notice="";}}}
+}

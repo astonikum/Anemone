@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<defs>
+<path id="petal" fill="white" d="M48 42C46 35 34 22 36 13Q36 7 43 5Q47 1 52 4Q62 2 64 12C66 20 57 32 53 42L51 24Z"/>
+<g id="stamen" fill="#171717"><circle cx="50" cy="33" r="2"/><circle cx="55" cy="35" r="1.5"/></g>
+</defs>
+<g xmlns:xlink="http://www.w3.org/1999/xlink">
+<use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(51 50 50)"/><use xlink:href="#petal" transform="rotate(103 50 50)"/><use xlink:href="#petal" transform="rotate(154 50 50)"/><use xlink:href="#petal" transform="rotate(206 50 50)"/><use xlink:href="#petal" transform="rotate(257 50 50)"/><use xlink:href="#petal" transform="rotate(309 50 50)"/>
+<circle cx="50" cy="50" r="17" fill="white"/><circle cx="50" cy="50" r="12" fill="#171717"/>
+<use xlink:href="#stamen"/><use xlink:href="#stamen" transform="rotate(36 50 50)"/><use xlink:href="#stamen" transform="rotate(72 50 50)"/><use xlink:href="#stamen" transform="rotate(108 50 50)"/><use xlink:href="#stamen" transform="rotate(144 50 50)"/><use xlink:href="#stamen" transform="rotate(180 50 50)"/><use xlink:href="#stamen" transform="rotate(216 50 50)"/><use xlink:href="#stamen" transform="rotate(252 50 50)"/><use xlink:href="#stamen" transform="rotate(288 50 50)"/><use xlink:href="#stamen" transform="rotate(324 50 50)"/>
+</g></svg>
