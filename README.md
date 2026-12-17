@@ -1,96 +1,120 @@
 # Anemone
 
-Тестовая версия VPN-клиента на Rust, Slint 1.15.1 и Xray-core 26.11.9.
+**English** | [Русский](README.ru.md)
 
-## Запуск
+Anemone is an experimental VPN client for **VLESS and Trojan**. Import a subscription, choose a server, and follow the connection on a globe. Anemone uses Rust, Slint, and Xray-core on desktop and Android. The iOS client uses SwiftUI and LibXray.
 
-- macOS 13+ на Apple Silicon - `bash package-mac.sh` собирает релиз в `target/Anemone.app` и установочный образ в `dist`. Нужны Xcode с Icon Composer, Rust и uv. Скрипт проверяет SHA-256 Xray, подписывает приложение локально и создаёт DMG. `bash packaging/verify-mac.sh` проверяет контрольную сумму, подпись, иконку и запуск с образа с чистым профилем.
-- Для локального запуска на macOS без упаковки используйте `Anemone.command`. Скрипт запускает готовую оптимизированную версию из target/release и не открывает второй экземпляр поверх уже запущенного. После правок обновите бинарник через `cargo build --release --locked`. Положите Xray в bin или PATH. Отладочную версию `cargo run --locked` используйте для диагностики.
-- Для отрисовки на ПК используется FemtoVG. При проблемах с драйвером можно выбрать программный рендерер через `SLINT_BACKEND=winit-software` для одного запуска.
-- Android ARM64 — `rustup target add aarch64-linux-android`, затем `bash android/build.sh`. Скрипт рассчитан на macOS, SDK 36, NDK 27.1.12297006 и JDK 17. Результат в android/Anemone.apk подписан отладочным ключом.
-- `cargo test --locked` запускает автономные тесты. При наличии локального профиля `cargo test --locked -- --include-ignored` проверяет парсер, конфигурации и локальный API установленного Xray. Системные маршруты при тесте не меняются.
+![Anemone desktop with a server list, a route to Helsinki, and Proxy and TUN controls](docs/screenshots/desktop.png)
 
-- iOS 16+ - `bash ios/check.sh` проверяет SHA-256 LibXray 26.11.9, распаковывает XCFramework в target/ios и проверяет типы Swift. Проект `ios/Anemone.xcodeproj` содержит приложение и расширение Tunnel. Для установки нужны подпись обеих целей, уникальные Bundle ID с суффиксом .tunnel у расширения и разрешение Network Extensions для Packet Tunnel. Интерфейс iOS написан на SwiftUI.
+*The interface is currently in Russian. These screenshots use a demo profile and simulated traffic.*
 
-## Работа
+## First connection
 
-Добавьте через + HTTPS-подписку с текстовым или Base64-списком либо одиночную ссылку VLESS или Trojan. Импорт ограничен 500 поддерживаемыми ссылками на подписку. Волна запускает TCP-замер до порта, круговая стрелка обновляет подписку, многоточие открывает редактирование. Автообновление работает при открытом клиенте.
+You need a subscription URL or a server link from your provider. Anemone does not include VPN service.
 
-Глобус вращается перетаскиванием мышью. Двойной щелчок возвращает исходный ракурс. Маршрут идёт по короткой дуге большого круга. Обратная сторона Земли скрывает линию и точки. На глобусе голубая точка обозначает вас, розовая — сервер. Дуга появляется, когда запущен сеанс и известны обе точки. Она показывает состояние клиента и не подтверждает доступность интернета. Близкие точки слегка разнесены для читаемости.
+1. Click **+** and give the subscription a name.
+2. Paste an HTTPS subscription URL or a single `vless://` or `trojan://` link into **Адрес подписки** (Subscription address). Click **Сохранить** (Save).
+3. Select a server. On desktop, choose **Proxy** for apps that follow system proxy settings or **TUN** for system routing. TUN requires permission to change routes.
+4. Click **Подключиться** (Connect). To stop, click **Отключиться** (Disconnect).
 
-По умолчанию при открытии окна и перед подключением клиент определяет примерное местоположение по внешнему IP через ipinfo.io, при ошибке — через ipwho.is. На каждый запрос отводится до двух секунд. При неудаче подключение продолжается. Если уже работает другой VPN, определится его выход. Автоматические координаты хранятся в памяти. Ручной ввод широты и долготы или кнопка «Определить и сохранить» фиксируют точку в профиле.
+Drag the globe to rotate it. Double-click to reset the view. Blue marks your approximate location and pink marks the server. The arc appears when the session is running and both locations are known. Use `cli check` to verify internet access through a server.
 
-Позиция сервера оценивается по стране или городу из названия. Для «Авто» клиент также ищет совпадающую ссылку с названием страны. Когда место неизвестно, после подключения клиент запрашивает координаты выхода через VPN. Прямые исключения могут влиять на результат. Отключите «Определять по IP» в разделе «Местоположение», чтобы исключить автоматические запросы к обоим сервисам.
+## Compact layout
 
-Для Okoshko используется случайный ID установки из файла installation. Он отправляется только на sub.okoshkovpn.com. При переносе на другое устройство потребуется импорт ссылок и может потребоваться новое место в лимите провайдера.
+| Servers and latency | Traffic over the last minute | App and Xray logs |
+|:---:|:---:|:---:|
+| ![Searchable server list with TCP latency](docs/screenshots/mobile.png) | ![Session totals and a live speed chart](docs/screenshots/mobile-stats.png) | ![Searchable network events with a separate Xray tab](docs/screenshots/mobile-logs.png) |
 
-Для Okoshko Anemone запрашивает JSON в формате Happ с указанием совместимости в User-Agent. Клиент объединяет адреса одного профиля в одну строку. Служебные варианты старых подписок собираются в группы автоматически. При выборе страны переключение ограничено её адресами. Профиль поддерживает до 500 адресов. Если ссылка изменилась, при обновлении клиент ищет одноимённый узел. Если такого узла больше нет, выбирается первая строка группы. Уже запущенное соединение не меняется.
+## Subscriptions and routing
 
-## Транспорты на ПК и Android
+Desktop and Android support plain text, Base64 lists, and Xray JSON profiles with up to 500 supported addresses per subscription. The waveform button measures TCP latency. The circular arrow refreshes the subscription. Optional hourly refresh runs while the app is open.
 
-Клиент читает ссылки VLESS и Trojan, а также JSON Xray с одним профилем или массивом профилей. Для JSON поддерживаются обычная и сокращённая формы настроек сервера. При нескольких серверах или пользователях внутри одного выхода импортируется первая запись. Поиск по списку учитывает название узла, протокол, транспорт и защиту.
+When a profile contains multiple endpoints, Xray checks them in parallel against `https://www.gstatic.com/generate_204` and waits 15 seconds between rounds. New connections use the responsive endpoint with the lowest latency **within that profile**. Existing TCP connections cannot migrate. Before the first successful check, Xray tries the first endpoint.
 
-| Транспорт | Параметры |
-|---|---|
-| TCP, RAW | Обычное соединение или `headerType=http` с Host и путями |
-| XHTTP, SplitHTTP | `auto`, `packet-up`, `stream-up`, `stream-one`, путь, Host и `extra` |
-| WebSocket, WS и HTTPUpgrade | Путь и Host |
-| gRPC | Имя сервиса, authority, режимы gun и multi |
-
-REALITY поддерживается с TCP, XHTTP и gRPC. Для ключа подходят `pbk`, `publicKey` и `password`. Учитываются SNI, fingerprint, short ID, spiderX и ML-DSA-65. Для TLS поддерживаются ALPN, проверка имени сертификата и закрепление SHA-256. В списке и статистике соединение отображается, например, как «VLESS XHTTP REALITY».
-
-Проверка конфигураций комплектным ядром — `cargo test --locked xray_transports -- --ignored`. Тест выполняет `xray run -test` без подключения к внешним серверам.
-
-## CLI на ПК
-
-На Mac из проекта используйте `target/release/anemone cli`, в пакете приложения — `Anemone.app/Contents/MacOS/anemone cli`. В Windows запускайте `anemone.exe cli` из каталога с Xray. Без подкоманды выводится справка.
-
-| Команда после `cli` | Действие |
+| Transport | Supported options |
 | --- | --- |
-| `list` | Показать группы и узлы. Звёздочка отмечает выбор. |
-| `add "Название"` | Прочитать одну ссылку из stdin. Передавайте через канал, чтобы не сохранять ключ в истории команд. |
-| `refresh`, `refresh 2` | Обновить все HTTPS-подписки или вторую группу. При ошибке изменения не записываются. |
-| `select 1.2`, `remove 2` | Сохранить выбор второго узла первой группы или удалить вторую группу. |
-| `ping 1.1`, `check 1.1` | Измерить TCP или проверить HTTPS через отдельный Xray. Вместо номера можно указать `all`. |
-| `connect 1.1 proxy` | Запустить системный прокси. Режим `tun` требует прав на изменение маршрутов. |
-| `connect 1.1 local` | Открыть локальные HTTP и SOCKS5 на свободных портах без изменения настроек ОС. Порты печатаются при старте. Действуют правила профиля. При включённом Kill Switch запуск в этом режиме отклоняется. |
-| `status`, `disconnect` | Проверить блокировку сеанса или остановить сеанс профиля, включая сеанс интерфейса. |
+| TCP / RAW | Plain TCP or HTTP headers with hosts and paths |
+| XHTTP / SplitHTTP | `auto`, `packet-up`, `stream-up`, `stream-one`, host, path and `extra` |
+| WebSocket / HTTPUpgrade | Host and path |
+| gRPC | Service name, authority, `gun` and `multi` modes |
 
-Без номера `connect`, `ping` и `check` используют сохранённый выбор. Без указания режима `connect` читает режим из профиля. Параметры подключения действуют на один запуск. CLI отказывается вытеснять активный сеанс. Процесс остаётся в терминале, выводит счётчики каждые пять секунд и передаёт журнал ядра в stderr. Для остановки нажмите Ctrl+C или выполните `disconnect` во втором терминале.
+REALITY works with TCP, XHTTP, and gRPC. TLS options include ALPN, certificate name verification, and SHA-256 pinning.
 
-CLI и окно используют один профиль. Открытое окно хранит настройки в памяти и может перезаписать изменения CLI при сохранении. Для редактирования профиля используйте один экземпляр. После изменения профиля извне окно загрузит новые данные при следующем запуске.
+Routing rules apply on the next connection. Anemone evaluates blocks first, then forced VPN routes, direct exceptions, local networks, and the default route. In allowlist mode, unmatched traffic goes directly to the destination.
 
-## Прокси и диагностика
+## Build from source
 
-На ПК Anemone слушает только 127.0.0.1. HTTP и HTTPS используют порт 10809, SOCKS5 с UDP - 10808. Если порт занят другим клиентом, Anemone остановит запуск и запишет причину в журнал. В приложениях с собственными настройками прокси можно указать SOCKS5 вручную. Не запускайте одновременно два системных прокси.
+### macOS 13+ on Apple Silicon
 
-На ПК и Android Xray проверяет адреса выбранной группы параллельно через https://www.gstatic.com/generate_204 и выбирает доступный с минимальной задержкой. Пауза между циклами — 15 секунд. Новые соединения используют актуальный адрес, уже открытые TCP-соединения не переносятся. Пока нет успешных проверок, Xray пробует первый адрес группы. Прямые исключения и блокировки действуют до балансировщика. Ошибка TCP-замера не мешает запуску ядра.
+Install Rust, Xcode with Icon Composer, and uv. From the repository root, run
 
-Для диагностики на ПК передайте одну ссылку VLESS или Trojan через стандартный ввод в `anemone --probe`. Команда запускает отдельный Xray, проверяет HTTPS через него на https://www.gstatic.com/generate_204 и завершается. Код выхода 0 означает ответ 204. Вывод Xray идёт в stderr. Команда не меняет профиль, системные маршруты или прокси. Недоступность самого адреса проверки также приведёт к ошибке.
+```sh
+bash package-mac.sh
+```
 
-В статистике отображаются последние 60 секунд скоростей VPN, суммы, средние и пиковые значения. Прямые исключения на ПК в счётчик VPN не попадают. Журнал приложения и отдельная вкладка Xray хранят в памяти по 500 событий. Вкладка Xray показывает вывод ядра уровня info, включая IP и домены посещённых ресурсов. Перед отправкой удалите личные данные. Очистка действует на выбранный журнал. Поиск работает по локальной дате, времени и сообщению. Для тестовых снимков с вымышленными значениями используйте `ANEMONE_FIXTURES=1 cargo test previews -- --ignored`.
+The script verifies the Xray archive, builds and locally signs `target/Anemone.app`, and writes a DMG to `dist/`. Run `bash packaging/verify-mac.sh` to check the image and launch it with a clean profile.
 
-Команда `ANEMONE_TEST_NETWORK=1 ANEMONE_TEST_INDEX=0 cargo test proxy_smoke -- --ignored --nocapture` запускает отдельный Xray с первой подпиской, обращается к публичным страницам Telegram и ChatGPT через HTTP и SOCKS5 и проверяет счётчики. Системные параметры при этом не меняются. Тест `cargo test --locked xray_failover -- --ignored` имитирует сбой и восстановление двух локальных адресов.
+### Windows and Linux
 
-## Завершение Xray
+With Rust and the native build tools installed, run `cargo build --release --locked`. Place Xray-core 26.11.9 beside the executable in `target/release/` or on your `PATH`. On Windows the files are `anemone.exe` and `xray.exe`. Linux system proxy integration targets GNOME.
 
-На ПК отдельный процесс Anemone запускает ядро и следит за каналом связи с интерфейсом. При закрытии окна, остановке или потере канала он завершает свой Xray и освобождает настройки сети. На macOS и Linux после секунды ожидания применяется принудительное завершение. Новый сеанс из графического интерфейса запрашивает остановку предыдущего для того же локального профиля и ждёт освобождения блокировки. Для старых версий macOS предусмотрена проверка осиротевших экземпляров по пользователю, пути исполняемого файла и аргументам запуска. Процессы из сторонних клиентов не затрагиваются.
+### Android ARM64
 
-Для проверки используйте `python3 tests/worker_lifecycle.py /путь/Anemone.app/Contents/MacOS/anemone`. Тесты изолированы от рабочего профиля. Для проверки передачи управления между подключениями используется локальная имитация слушателя вместо изменения системных маршрутов.
+The build script targets macOS with Android SDK 36, NDK 27.1.12297006, and JDK 17.
 
-## Настройки
+```sh
+rustup target add aarch64-linux-android
+bash android/build.sh
+```
 
-Настройки сохраняются при каждом переключении и вводе текста. Правила сети применяются при следующем подключении. Правила обрабатываются по порядку. Сначала блокировка, затем принудительный VPN, прямые исключения и локальные сети, затем действие по умолчанию. В режиме белого списка остальное идёт напрямую. Для доменов в TUN включите определение имён. Оно работает только для распознаваемого трафика. Если имя скрыто, используйте IP или CIDR.
+The output is a debug-signed APK at `android/Anemone.apk`.
 
-Kill Switch по умолчанию выключен. При остановке Xray интерфейс предлагает снять блокировку вручную. В Proxy остаётся системный прокси, в Android удерживается дескриптор VPN, пока жив клиент. В macOS TUN используется экспериментальный якорь PF com.apple/anemone-<PID> с исключениями для loopback, интерфейса туннеля и TCP-соединения с сервером. Для него нужны права PF. Старые состояния соединений не сбрасываются. При аварийном завершении самого клиента правила могут остаться активными. В Windows и Linux TUN с включённым Kill Switch запуск отклоняется. Полную защиту при сбоях не проверяли.
+### iOS 16+
 
-Для проверки интерфейса без упаковки запускайте `cargo test previews -- --ignored`. Результаты в target/previews содержат названия из локального профиля.
+Run `bash ios/check.sh` to verify and unpack LibXray and type-check the Swift code. Open `ios/Anemone.xcodeproj` and configure signing for both targets, unique bundle IDs, and the Packet Tunnel capability. The extension ID must end in `.tunnel`. The iOS client supports manual import and server selection. It does not yet include automatic refresh or the Rust client's routing rules.
 
-## Ограничения
+## Desktop CLI
 
-- URL и ключи лежат в локальном profile.json без шифрования. На ПК это ~/.anemone. Если нового профиля нет, клиент читает прежний settings.json. Не публикуйте файл.
-- Proxy меняет HTTP и HTTPS для указанной сетевой службы macOS, GNOME или Windows. После аварийного завершения проверьте настройки прокси вручную. На Windows и Linux код не тестировался.
-- TUN требует прав на изменение маршрутов. Автоматического повышения прав нет. Защита от утечек DNS не проверена. Статус показывает запуск ядра, доступность внешнего интернета отдельно не проверяется.
-- На Android используется VpnService с исключением самого клиента из туннеля. Работа на устройстве не проверена. iOS использует NEPacketTunnelProvider и LibXray с пересылкой пакетов через socketpair. На iPhone доступен ручной импорт, выбор сервера, статистика трафика интерфейса и журнал. Автообновление и правила маршрутизации из Rust-клиента на iOS пока отсутствуют. На физическом iPhone запуск не проверялся.
+Run `target/release/anemone cli` from the project directory, or use `Anemone.app/Contents/MacOS/anemone cli` inside the macOS bundle. The examples below assume the executable is on your `PATH`.
 
-Карта построена по Natural Earth 1:50m Land. Иконки Lucide и флаги HatScripts Circle Flags распространяются с лицензиями в ui. Для Xray действует MPL 2.0, исходники https://github.com/XTLS/Xray-core/tree/v26.11.9.
+```sh
+anemone cli list
+anemone cli ping 1.1
+anemone cli check 1.1
+anemone cli connect 1.1 local
+```
+
+`1.1` means the first server in the first subscription. The `local` command prints the HTTP and SOCKS5 ports and leaves system proxy settings unchanged. Press Ctrl+C to stop.
+
+| Command after `anemone cli` | Action |
+| --- | --- |
+| `add "Work"` | Read a subscription or server link from standard input. Keep credentials out of shell history. |
+| `refresh` or `refresh 2` | Refresh all HTTPS subscriptions or just group 2. |
+| `select 1.2` | Save the second server in group 1 as the default. |
+| `ping all` or `check all` | Measure TCP latency or test HTTPS through isolated Xray instances. |
+| `connect 1.1 proxy` or `connect 1.1 tun` | Start a foreground session with the selected mode. |
+| `status` or `disconnect` | Check the profile lock or stop its session, including a GUI session. |
+| `remove 2` | Delete subscription group 2. |
+
+Desktop Proxy mode uses HTTP on `127.0.0.1:10809` and SOCKS5 with UDP on `127.0.0.1:10808`. The CLI and GUI share a profile. Close the GUI before editing that profile from the CLI to prevent stale settings from overwriting changes.
+
+## Privacy and limitations
+
+- **Credentials** are stored unencrypted in `~/.anemone/profile.json` on desktop. Keep the profile private. The Xray log may include IP addresses and visited domains. Redact logs before sharing.
+- **Location** is estimated by IP at startup and before connecting by default. The app contacts ipinfo.io, then ipwho.is if the first request fails. An unknown server location may trigger an exit IP lookup after connecting. Disable **Определять по IP** under **Местоположение** to stop automatic lookups. You can enter coordinates manually.
+- **Okoshko** subscriptions use a random installation ID sent only to `sub.okoshkovpn.com`. Importing on another device may count toward your provider's device limit.
+- **Kill Switch** is experimental and off by default. Windows and Linux reject TUN sessions with Kill Switch enabled. macOS TUN uses PF and requires privileges. Check proxy and firewall settings after a crash. DNS leak protection has not been verified.
+
+## Tests
+
+```sh
+cargo test --locked
+cargo test --locked xray_transports -- --ignored
+cargo test --locked xray_failover -- --ignored
+```
+
+The first command runs offline tests. The other two require the Xray executable. They validate transport configurations and simulate endpoint failure and recovery on loopback. Preview generation reads server names from the local profile, so use a separate demo profile for public screenshots.
+
+## Credits
+
+The globe uses Natural Earth 1:50m land data. See the licenses for [Lucide icons](ui/LICENSE-lucide) and [HatScripts Circle Flags](ui/flags/LICENSE). [Xray-core 26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9) is distributed under MPL 2.0.
